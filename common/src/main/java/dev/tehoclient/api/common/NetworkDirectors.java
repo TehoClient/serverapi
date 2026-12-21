@@ -172,4 +172,44 @@ final class NetworkDirectors {
 			});
 		}
 	}
+
+	static final class Offline implements dev.tehoclient.api.offline.OfflineApi {
+		private final Backend backend;
+
+		Offline(Backend backend) {
+			this.backend = backend;
+		}
+
+		@Override
+		public boolean enabled() {
+			return backend.hasKey();
+		}
+
+		@Override
+		public CompletableFuture<Result> send(UUID player, Category category, String title, String body) {
+			if (!enabled()) {
+				return CompletableFuture.completedFuture(new Result(Status.REFUSED, "no server API key configured"));
+			}
+			if (player == null || category == null || title == null || title.trim().isEmpty()) {
+				return CompletableFuture.completedFuture(new Result(Status.REFUSED, "player, category and title are required"));
+			}
+			Map<String, Object> request = new LinkedHashMap<>();
+			request.put("player", player.toString());
+			request.put("category", category.wire());
+			request.put("title", title);
+			request.put("body", body == null ? "" : body);
+			return backend.post("/v1/servers/notify", request).handle((response, failure) -> {
+				if (response == null) {
+					return new Result(Status.REFUSED, "service unreachable");
+				}
+				if (response.status == 429) {
+					return new Result(Status.RATE_LIMITED, "");
+				}
+				if (!response.ok()) {
+					return new Result(Status.REFUSED, response.error());
+				}
+				return new Result(Json.bool(response.body, "delivered") ? Status.DELIVERED : Status.NOT_DELIVERED, "");
+			});
+		}
+	}
 }

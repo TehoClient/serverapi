@@ -72,6 +72,19 @@ final class PlayersPart extends Part implements PlayersApi {
 	}
 
 	@Override
+	public boolean speaking(java.util.Collection<UUID> players) {
+		List<String> ids = new ArrayList<>();
+		if (players != null) {
+			for (UUID player : players) {
+				if (player != null && ids.size() < 64) {
+					ids.add(player.toString());
+				}
+			}
+		}
+		return send(TehoProtocol.PLAYERS, new dev.tehoclient.api.protocol.PlayerSpeaking(ids));
+	}
+
+	@Override
 	public synchronized boolean clearNametags(UUID... players) {
 		List<String> ids = new ArrayList<>();
 		for (UUID player : players) {

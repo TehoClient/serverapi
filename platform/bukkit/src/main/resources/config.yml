@@ -100,6 +100,9 @@ staff:
   inspector: true
   combat-overlay: true
   trail-seconds: 300
+  # Built-in actions to switch off entirely: teleport, spectate, freeze, invsee, screenshot, modlist, trail, lagmap, inspect.
+  # Each action also has its own permission, tehoapi.staff.action.<id> (true for everyone who already has the staff tool).
+  disabled-builtins: []
   freeze:
     title: "&bYou are frozen"
     body: "Do not log out. A staff member will speak to you."

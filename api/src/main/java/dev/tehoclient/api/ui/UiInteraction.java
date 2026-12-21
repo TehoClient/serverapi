@@ -26,15 +26,27 @@ package dev.tehoclient.api.ui;
 
 public final class UiInteraction {
 	public enum Action {
-		CLICK, CHANGE, SUBMIT, CLOSED
+		CLICK, CHANGE, SUBMIT, CLOSED,
+		/** A countdown node reached zero on the client. */
+		DONE
+	}
+
+	public enum Button {
+		LEFT, RIGHT, MIDDLE
 	}
 
 	private final String screen;
 	private final String node;
 	private final Action action;
 	private final String value;
+	private final int mods;
 
 	public UiInteraction(String screen, String node, Action action, String value) {
+		this(screen, node, action, value, 0);
+	}
+
+	public UiInteraction(String screen, String node, Action action, String value, int mods) {
+		this.mods = mods;
 		this.screen = screen;
 		this.node = node;
 		this.action = action;
@@ -60,6 +72,22 @@ public final class UiInteraction {
 
 	public String value() {
 		return value;
+	}
+
+	/** Which mouse button was used. Always LEFT for events that are not clicks. */
+	public Button button() {
+		if ((mods & 1) != 0) {
+			return Button.RIGHT;
+		}
+		return (mods & 2) != 0 ? Button.MIDDLE : Button.LEFT;
+	}
+
+	public boolean shift() {
+		return (mods & 4) != 0;
+	}
+
+	public boolean ctrl() {
+		return (mods & 8) != 0;
 	}
 
 	public boolean clicked(String nodeId) {

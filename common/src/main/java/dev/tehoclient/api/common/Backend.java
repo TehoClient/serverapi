@@ -115,6 +115,10 @@ public final class Backend {
 		return call("POST", path, body);
 	}
 
+	public CompletableFuture<Response> put(String path, Map<String, Object> body) {
+		return call("PUT", path, body);
+	}
+
 	public CompletableFuture<Response> delete(String path) {
 		return call("DELETE", path, null);
 	}

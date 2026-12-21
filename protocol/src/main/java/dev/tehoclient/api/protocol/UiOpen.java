@@ -36,8 +36,19 @@ public final class UiOpen implements Message {
 	public final int width;
 	public final boolean closeable;
 	public final int anchor;
+	/** The screen this one came from. The client shows a Back button that reports a close with the reason "back", and your server decides what to show. */
+	public final String parent;
 
 	public UiOpen(String id, int surface, String title, List<UiNode> nodes, int width, boolean closeable, int anchor) {
+		this(id, surface, title, nodes, width, closeable, anchor, "");
+	}
+
+	public UiOpen withParent(String parent) {
+		return new UiOpen(id, surface, title, nodes, width, closeable, anchor, parent);
+	}
+
+	public UiOpen(String id, int surface, String title, List<UiNode> nodes, int width, boolean closeable, int anchor, String parent) {
+		this.parent = parent == null ? "" : parent;
 		this.id = id == null ? "" : id;
 		this.surface = surface;
 		this.title = title == null ? "" : title;
@@ -65,6 +76,9 @@ public final class UiOpen implements Message {
 		out.uint(5, width);
 		out.bool(6, closeable);
 		out.uint(7, anchor);
+		if (!parent.isEmpty()) {
+			out.string(8, parent);
+		}
 	}
 
 	static UiOpen read(WireReader in) {
@@ -75,6 +89,7 @@ public final class UiOpen implements Message {
 		int width = 0;
 		boolean closeable = false;
 		int anchor = 0;
+		String parent = "";
 		while (in.hasNext()) {
 			switch (in.nextField()) {
 				case 1:
@@ -101,11 +116,14 @@ public final class UiOpen implements Message {
 				case 7:
 					anchor = in.readUint();
 					break;
+				case 8:
+					parent = in.readString(TehoProtocol.MAX_STRING);
+					break;
 				default:
 					in.skip();
 			}
 		}
-		return new UiOpen(id, surface, title, nodes, width, closeable, anchor);
+		return new UiOpen(id, surface, title, nodes, width, closeable, anchor, parent);
 	}
 
 	@Override

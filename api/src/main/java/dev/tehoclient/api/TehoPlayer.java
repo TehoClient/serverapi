@@ -64,6 +64,13 @@ public interface TehoPlayer {
 
 	boolean dismiss(String id);
 
+	/**
+	 * Tells the player this server is about to restart and should be back in about {@code seconds}
+	 * (1 to 300). Their client shows it and, if they use Auto reconnect, waits that long before
+	 * trying instead of burning its attempts while you are still down.
+	 */
+	boolean announceRestart(int seconds, String reason);
+
 	WaypointsApi waypoints();
 
 	ModulesApi modules();

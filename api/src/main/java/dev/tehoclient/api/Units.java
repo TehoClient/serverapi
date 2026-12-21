@@ -67,6 +67,14 @@ public final class Units {
 		return item.indexOf(':') < 0 ? "minecraft:" + item : item;
 	}
 
+	/** Text cut to at most {@code max} characters; null becomes empty. */
+	public static String text(String value, int max) {
+		if (value == null) {
+			return "";
+		}
+		return value.length() <= max ? value : value.substring(0, max);
+	}
+
 	public static String require(String value, String what) {
 		if (value == null || value.isEmpty()) {
 			throw new IllegalArgumentException(what + " is required");

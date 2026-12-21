@@ -38,4 +38,12 @@ public interface UiApi {
 	boolean close(String screenId);
 
 	Set<String> openScreens();
+
+	/**
+	 * Asks the player to confirm something, for example before spending money. {@code result} is called
+	 * exactly once: {@code true} for the confirm button, {@code false} for cancel, for closing the
+	 * screen (Esc), and for the player leaving. Nothing happens unless the player confirms.
+	 */
+	boolean confirm(String screenId, String title, String message, String confirmLabel, String cancelLabel,
+			java.util.function.Consumer<Boolean> result);
 }

@@ -213,6 +213,11 @@ final class SocialPart extends Part implements SocialApi, PackApi, ClipsApi, Bro
 			core().fire(listener -> listener.onPackStatus(session, status.sha1, state));
 			return true;
 		}
+		if (message instanceof dev.tehoclient.api.protocol.PackProgress) {
+			dev.tehoclient.api.protocol.PackProgress progress = (dev.tehoclient.api.protocol.PackProgress) message;
+			core().fire(listener -> listener.onPackProgress(session, progress.sha1, progress.bytes, progress.total));
+			return true;
+		}
 		if (message instanceof ClipResult) {
 			ClipResult result = (ClipResult) message;
 			CompletableFuture<Clip> future = clips.remove(result.id);

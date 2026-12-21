@@ -86,6 +86,29 @@ final class Listings implements ListingApi {
 				: response.ok() ? new Result(true, false, "", "") : new Result(false, false, "", response.error()));
 	}
 
+	@Override
+	public CompletableFuture<Result> events(java.util.List<Event> events) {
+		if (!enabled()) {
+			return done(new Result(false, false, "", "no server API key configured"));
+		}
+		java.util.List<Object> rows = new ArrayList<>();
+		if (events != null) {
+			for (Event event : events) {
+				Map<String, Object> row = new LinkedHashMap<>();
+				row.put("name", event.name());
+				row.put("line", event.line());
+				row.put("start", event.startEpochSeconds());
+				row.put("every", event.everySeconds());
+				rows.add(row);
+			}
+		}
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("events", rows);
+		return backend.put("/v1/servers/events", body).handle((response, failure) -> response == null
+				? new Result(false, false, "", "listing service unreachable")
+				: response.ok() ? new Result(true, true, "", "") : new Result(false, false, "", response.error()));
+	}
+
 	private static Result read(Backend.Response response) {
 		if (response == null) {
 			return new Result(false, false, "", "listing service unreachable");

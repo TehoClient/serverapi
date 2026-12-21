@@ -124,6 +124,19 @@ public final class Hologram {
 			return this;
 		}
 
+		/**
+		 * A 3D model in place of the picture: an OBJ asset (vertices and faces only, up to 30,000 triangles; textures and materials are
+		 * ignored). It is shown as a slowly turning, flat-shaded model above the text. It shares the slot with {@link #image(Asset)},
+		 * so set one or the other.
+		 */
+		public Builder model(Asset obj) {
+			if (obj != null && obj.kind() != Asset.Kind.OBJ) {
+				throw new IllegalArgumentException("hologram models must be OBJ assets");
+			}
+			this.image = obj;
+			return this;
+		}
+
 		public Builder scale(double scale) {
 			this.scale = Math.max(10, Math.min(1000, Units.percent(scale)));
 			return this;

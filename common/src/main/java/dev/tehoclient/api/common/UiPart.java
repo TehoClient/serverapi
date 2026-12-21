@@ -67,7 +67,7 @@ final class UiPart extends Part implements UiApi {
 
 		UiOpen wire() {
 			UiOpen base = screen.wire();
-			return new UiOpen(base.id, base.surface, title, nodes, base.width, base.closeable, base.anchor);
+			return new UiOpen(base.id, base.surface, title, nodes, base.width, base.closeable, base.anchor, base.parent);
 		}
 
 		UiNode find(String id) {
@@ -81,6 +81,8 @@ final class UiPart extends Part implements UiApi {
 	}
 
 	private final Map<String, Live> screens = new LinkedHashMap<>();
+	/** Confirm screens still waiting for an answer; each says "no" if the player goes away. */
+	private final Map<String, Runnable> pendingConfirms = new LinkedHashMap<>();
 	private long windowStart;
 	private int windowEvents;
 
@@ -168,6 +170,54 @@ final class UiPart extends Part implements UiApi {
 	}
 
 	@Override
+	public boolean confirm(String screenId, String title, String message, String confirmLabel, String cancelLabel,
+			java.util.function.Consumer<Boolean> result) {
+		java.util.concurrent.atomic.AtomicBoolean answered = new java.util.concurrent.atomic.AtomicBoolean();
+		java.util.function.Consumer<Boolean> once = answer -> {
+			if (answered.compareAndSet(false, true) && result != null) {
+				try {
+					result.accept(answer);
+				} catch (RuntimeException failed) {
+					core().bridge().warn("A Teho confirm callback failed for " + screenId, failed);
+				}
+			}
+		};
+		Screen screen = Screen.modal(screenId, title)
+				.width(360)
+				.add(Node.text("confirm-message", message),
+						Node.row("confirm-buttons",
+								Node.button("confirm-no", cancelLabel == null || cancelLabel.isEmpty() ? "Cancel" : cancelLabel),
+								Node.button("confirm-yes", confirmLabel == null || confirmLabel.isEmpty() ? "Confirm" : confirmLabel)))
+				.onInteract((player, interaction) -> {
+					if (interaction.action() == UiInteraction.Action.CLOSED) {
+						once.accept(false);
+					} else if (interaction.action() == UiInteraction.Action.CLICK) {
+						if ("confirm-yes".equals(interaction.node())) {
+							close(screenId);
+							once.accept(true);
+						} else if ("confirm-no".equals(interaction.node())) {
+							close(screenId);
+							once.accept(false);
+						}
+					}
+				})
+				.build();
+		synchronized (this) {
+			pendingConfirms.put(screenId, () -> once.accept(false));
+		}
+		boolean sent = open(screen);
+		if (!sent) {
+			// The player is not there to answer: that is a no, never a yes.
+			synchronized (this) {
+				screens.remove(screenId);
+				pendingConfirms.remove(screenId);
+			}
+			once.accept(false);
+		}
+		return sent;
+	}
+
+	@Override
 	public synchronized Set<String> openScreens() {
 		return Collections.unmodifiableSet(new LinkedHashSet<>(screens.keySet()));
 	}
@@ -176,6 +226,16 @@ final class UiPart extends Part implements UiApi {
 	synchronized void reapply() {
 		for (Live live : screens.values()) {
 			send(TehoProtocol.UI, live.wire(), live.assets);
+		}
+	}
+
+	/** A number node only ever reports a whole number between its min and max. */
+	private static boolean inRange(UiNode node, String value) {
+		try {
+			long parsed = Long.parseLong(value.trim());
+			return parsed >= node.min && parsed <= node.max;
+		} catch (NumberFormatException malformed) {
+			return false;
 		}
 	}
 
@@ -205,12 +265,16 @@ final class UiPart extends Part implements UiApi {
 				if (node == null || node.disabled) {
 					return true;
 				}
+				if (node.kind == TehoProtocol.NODE_NUMBER && (action == UiInteraction.Action.CHANGE || action == UiInteraction.Action.SUBMIT)
+						&& !inRange(node, event.value)) {
+					return true;
+				}
 			} else {
 				screens.remove(event.id);
 			}
 			handler = live.screen.handler();
 		}
-		UiInteraction interaction = new UiInteraction(event.id, event.node, action, event.value);
+		UiInteraction interaction = new UiInteraction(event.id, event.node, action, event.value, event.mods);
 		if (handler != null) {
 			try {
 				handler.handle(session, interaction);
@@ -223,7 +287,21 @@ final class UiPart extends Part implements UiApi {
 	}
 
 	@Override
-	synchronized void reset() {
-		screens.clear();
+	void reset() {
+		List<Runnable> unanswered;
+		synchronized (this) {
+			screens.clear();
+			unanswered = new ArrayList<>(pendingConfirms.values());
+			pendingConfirms.clear();
+		}
+		for (Runnable no : unanswered) {
+			no.run();
+		}
+	}
+
+	@Override
+	void close() {
+		// The player is gone: every question still open is a no.
+		reset();
 	}
 }

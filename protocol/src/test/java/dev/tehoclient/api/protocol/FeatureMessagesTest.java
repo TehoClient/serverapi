@@ -154,4 +154,130 @@ class FeatureMessagesTest {
 		assertEquals("grant", back.grant);
 		assertEquals("", ((Welcome) TehoProtocol.decode(TehoProtocol.encode(new Welcome(2, 7, Arrays.asList("ui:1"), "Hub")))).verified);
 	}
+
+	@Test
+	void brandingThemeTravelsAndOldFramesStayIdentical() {
+		byte[] hash = new byte[32];
+		Arrays.fill(hash, (byte) 7);
+		Branding plain = new Branding(0xFFC9A24B, null, null, null, "tag", false);
+		Branding themed = new Branding(0xFFC9A24B, null, null, null, "tag", false, new int[] {0x120F1C, -1, 0xF3E9D0, -1, -1, 0xFF7A7A}, 6,
+				hash, 12, hash, new byte[0], 6, 2);
+		Branding read = (Branding) TehoProtocol.decode(TehoProtocol.encode(themed));
+		assertEquals(0x120F1C, read.colors[0]);
+		assertEquals(-1, read.colors[1]);
+		assertEquals(0xF3E9D0, read.colors[2]);
+		assertEquals(0xFF7A7A, read.colors[5]);
+		assertEquals(6, read.radius);
+		assertArrayEquals(hash, read.panelFrame);
+		assertEquals(12, read.panelSlice);
+		assertArrayEquals(hash, read.buttonFrame);
+		assertEquals(0, read.buttonHover.length);
+		assertEquals(6, read.buttonSlice);
+		assertEquals(2, read.buttonShape);
+		// A frame without theme fields is the same bytes it always was, and reads back as "no theme".
+		Branding old = (Branding) TehoProtocol.decode(TehoProtocol.encode(plain));
+		assertEquals(-1, old.colors[0]);
+		assertEquals(0, old.radius);
+		assertEquals(0, old.buttonShape);
+		assertArrayEquals(TehoProtocol.encode(plain), TehoProtocol.encode(old));
+	}
+
+	@Test
+	void screenParentTravelsAndIsOmittedWhenEmpty() {
+		UiOpen plain = new UiOpen("shop", 1, "Shop", null, 400, true, 0);
+		UiOpen child = plain.withParent("menu");
+		assertEquals("menu", ((UiOpen) TehoProtocol.decode(TehoProtocol.encode(child))).parent);
+		assertEquals("", ((UiOpen) TehoProtocol.decode(TehoProtocol.encode(plain))).parent);
+		assertArrayEquals(TehoProtocol.encode(plain), TehoProtocol.encode(plain.withParent("")));
+	}
+
+	@Test
+	void tableHeaderTravelsAndPlainNodesStayTheSame() {
+		UiNode plain = new UiNode("g", "", 2, "", "", 0, 0, 0, null, "", "", 0, 3, false, "", null, 0L, 0, 0, 0, "", 0, "", "", false);
+		UiNode table = plain.withHeader("Player\nWins\nRank");
+		WireWriter a = new WireWriter();
+		plain.write(a);
+		WireWriter b = new WireWriter();
+		plain.withHeader("").write(b);
+		assertArrayEquals(a.toByteArray(), b.toByteArray());
+		WireWriter out = new WireWriter();
+		table.write(out);
+		UiNode read = UiNode.read(new WireReader(out.toByteArray()));
+		assertEquals("Player\nWins\nRank", read.header);
+		assertEquals(3, read.columns);
+	}
+
+	@Test
+	void clickSoundTravelsAndPlainFramesStayTheSame() {
+		byte[] hash = new byte[32];
+		Arrays.fill(hash, (byte) 9);
+		Branding plain = new Branding(0xFFC9A24B, null, null, null, "tag", false);
+		Branding fixed = plain.withClick(4, null);
+		Branding custom = plain.withClick(0, hash);
+		Branding wild = plain.withClick(99, null);
+		assertEquals(4, ((Branding) TehoProtocol.decode(TehoProtocol.encode(fixed))).clickSound);
+		assertArrayEquals(hash, ((Branding) TehoProtocol.decode(TehoProtocol.encode(custom))).clickAsset);
+		assertEquals(Branding.SOUNDS, wild.clickSound);
+		assertArrayEquals(TehoProtocol.encode(plain), TehoProtocol.encode(plain.withClick(0, null)));
+		assertEquals(0, ((Branding) TehoProtocol.decode(TehoProtocol.encode(plain))).clickSound);
+		assertEquals(2, ((Branding) TehoProtocol.decode(TehoProtocol.encode(plain.withFont(2)))).font);
+		assertEquals(Branding.FONTS, plain.withFont(40).font);
+		assertEquals(4, ((Branding) TehoProtocol.decode(TehoProtocol.encode(fixed.withFont(1)))).clickSound);
+		assertArrayEquals(TehoProtocol.encode(plain), TehoProtocol.encode(plain.withFont(0)));
+	}
+
+	@Test
+	void itemStackFieldsTravelAndAreOmittedWhenUnset() {
+		UiNode plain = new UiNode("i", "", 5, "t", "", 0, 0, 0, null, "minecraft:diamond", "", 0, 0, false, "", null, 0L, 0, 0, 0, "", 0, "", "", false);
+		UiNode stack = new UiNode("i", "", 5, "t", "", 0, 0, 0, null, "minecraft:diamond", "", 0, 0, false, "", null, 0L, 0, 0, 0, "", 0, "", "", false,
+				64, "Sharp Blade", "Line one\nLine two", true);
+		WireWriter a = new WireWriter();
+		plain.write(a);
+		WireWriter b = new WireWriter();
+		stack.write(b);
+		UiNode read = UiNode.read(new WireReader(b.toByteArray()));
+		assertEquals(64, read.count);
+		assertEquals("Sharp Blade", read.itemName);
+		assertEquals("Line one\nLine two", read.lore);
+		assertEquals(true, read.glint);
+		UiNode old = UiNode.read(new WireReader(a.toByteArray()));
+		assertEquals(0, old.count);
+		assertEquals("", old.lore);
+		WireWriter again = new WireWriter();
+		old.write(again);
+		assertArrayEquals(a.toByteArray(), again.toByteArray());
+	}
+
+	@Test
+	void packProgressAndSpeakingRoundTrip() {
+		PackProgress progress = (PackProgress) TehoProtocol.decode(TehoProtocol.encode(new PackProgress("abc", 1_500_000L, 5_600_000L)));
+		assertEquals("abc", progress.sha1);
+		assertEquals(1_500_000L, progress.bytes);
+		assertEquals(5_600_000L, progress.total);
+		PlayerSpeaking speaking = (PlayerSpeaking) TehoProtocol.decode(TehoProtocol.encode(new PlayerSpeaking(Arrays.asList("a", "b"))));
+		assertEquals(Arrays.asList("a", "b"), speaking.players);
+		assertEquals(TehoProtocol.PACK, TehoProtocol.capabilityFor(TehoProtocol.PACK_PROGRESS));
+		assertEquals(TehoProtocol.PLAYERS, TehoProtocol.capabilityFor(TehoProtocol.SPEAKING));
+	}
+
+	@Test
+	void toolkitExtrasTravelAndPlainNodesStayTheSame() {
+		UiNode plain = new UiNode("a", "", 6, "Go", "", 0, 0, 0, null, "", "", 0, 0, false, "", null, 0L, 0, 0, 0, "", 0, "", "", false);
+		UiNode extra = plain.withExtras("r", "mode=advanced", true, "[a-z]+", "Taken", "fast quick", true);
+		WireWriter w = new WireWriter();
+		extra.write(w);
+		UiNode back = UiNode.read(new WireReader(w.toByteArray()));
+		assertEquals("r", back.key);
+		assertEquals("mode=advanced", back.visibleWhen);
+		assertEquals(true, back.required);
+		assertEquals("[a-z]+", back.pattern);
+		assertEquals("Taken", back.error);
+		assertEquals("fast quick", back.tags);
+		assertEquals(true, back.filterable);
+		WireWriter p = new WireWriter();
+		plain.write(p);
+		WireWriter again = new WireWriter();
+		UiNode.read(new WireReader(p.toByteArray())).write(again);
+		assertArrayEquals(p.toByteArray(), again.toByteArray());
+	}
 }

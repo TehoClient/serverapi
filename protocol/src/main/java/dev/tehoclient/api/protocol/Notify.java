@@ -31,8 +31,25 @@ public final class Notify implements Message {
 	public final int accent;
 	public final int durationMs;
 	public final boolean sound;
+	public final java.util.List<NotifyAction> actions;
+	/** An item id for the icon, or empty. */
+	public final String iconItem;
+	/** A player uuid whose head is the icon, or empty. */
+	public final String iconHead;
+	/** Tell the server if nothing was chosen before the card went away. */
+	public final boolean report;
 
 	public Notify(String id, String title, String body, int accent, int durationMs, boolean sound) {
+		this(id, title, body, accent, durationMs, sound, null, "", "", false);
+	}
+
+	public Notify(String id, String title, String body, int accent, int durationMs, boolean sound,
+			java.util.List<NotifyAction> actions, String iconItem, String iconHead, boolean report) {
+		this.actions = actions == null ? java.util.Collections.<NotifyAction>emptyList()
+				: java.util.Collections.unmodifiableList(new java.util.ArrayList<>(actions));
+		this.iconItem = iconItem == null ? "" : iconItem;
+		this.iconHead = iconHead == null ? "" : iconHead;
+		this.report = report;
 		this.id = id == null ? "" : id;
 		this.title = title == null ? "" : title;
 		this.body = body == null ? "" : body;
@@ -54,6 +71,21 @@ public final class Notify implements Message {
 		out.fixed32(4, accent);
 		out.uint(5, Math.max(0, durationMs));
 		out.bool(6, sound);
+		// Newer fields are only written when set, so older frames stay byte-identical.
+		for (NotifyAction action : actions) {
+			WireWriter nested = new WireWriter();
+			action.write(nested);
+			out.bytes(7, nested.toByteArray());
+		}
+		if (!iconItem.isEmpty()) {
+			out.string(8, iconItem);
+		}
+		if (!iconHead.isEmpty()) {
+			out.string(9, iconHead);
+		}
+		if (report) {
+			out.bool(10, true);
+		}
 	}
 
 	static Notify read(WireReader in) {
@@ -63,6 +95,10 @@ public final class Notify implements Message {
 		int accent = 0;
 		int durationMs = 0;
 		boolean sound = false;
+		java.util.List<NotifyAction> actions = new java.util.ArrayList<>();
+		String iconItem = "";
+		String iconHead = "";
+		boolean report = false;
 		while (in.hasNext()) {
 			switch (in.nextField()) {
 				case 1:
@@ -83,11 +119,26 @@ public final class Notify implements Message {
 				case 6:
 					sound = in.readBool();
 					break;
+				case 7:
+					byte[] actionItem = in.readBytes(Chunking.MAX_STREAM);
+					if (actions.size() < 4) {
+						actions.add(NotifyAction.read(new WireReader(actionItem)));
+					}
+					break;
+				case 8:
+					iconItem = in.readString(TehoProtocol.MAX_STRING);
+					break;
+				case 9:
+					iconHead = in.readString(TehoProtocol.MAX_STRING);
+					break;
+				case 10:
+					report = in.readBool();
+					break;
 				default:
 					in.skip();
 			}
 		}
-		return new Notify(id, title, body, accent, durationMs, sound);
+		return new Notify(id, title, body, accent, durationMs, sound, actions, iconItem, iconHead, report);
 	}
 
 	@Override

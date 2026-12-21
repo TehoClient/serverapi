@@ -114,6 +114,7 @@ public final class Screen {
 		private final List<Node> nodes = new ArrayList<>();
 		private int width;
 		private boolean closeable = true;
+		private String parent = "";
 		private Anchor anchor = Anchor.CENTER;
 		private UiHandler handler;
 
@@ -135,6 +136,15 @@ public final class Screen {
 			return this;
 		}
 
+		/**
+		 * The screen this one came from. The player gets a Back button, and pressing it reports a close with the reason "back"
+		 * ({@link UiInteraction#value()}), so your handler can open the parent again. Not shown on HUD screens.
+		 */
+		public Builder parent(String screenId) {
+			this.parent = screenId == null ? "" : screenId;
+			return this;
+		}
+
 		public Builder closeable(boolean closeable) {
 			this.closeable = closeable;
 			return this;
@@ -153,7 +163,7 @@ public final class Screen {
 		public Screen build() {
 			List<Asset> assets = new ArrayList<>();
 			List<UiNode> flat = flatten("", nodes, assets);
-			return new Screen(new dev.tehoclient.api.protocol.UiOpen(id, surface.wire, title, flat, width, closeable, anchor.ordinal()),
+			return new Screen(new dev.tehoclient.api.protocol.UiOpen(id, surface.wire, title, flat, width, closeable, anchor.ordinal(), parent),
 					assets, handler);
 		}
 	}

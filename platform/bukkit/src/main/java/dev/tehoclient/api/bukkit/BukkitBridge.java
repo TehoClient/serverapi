@@ -111,6 +111,53 @@ final class BukkitBridge implements PlatformBridge {
 		}
 	}
 
+	/** Runs a task now on the thread that owns this entity (or right away when not on Folia). */
+	static void onEntity(Plugin plugin, org.bukkit.entity.Entity entity, Runnable task) {
+		if (!FOLIA) {
+			task.run();
+			return;
+		}
+		try {
+			Object scheduler = org.bukkit.entity.Entity.class.getMethod("getScheduler").invoke(entity);
+			Class<?> type = Class.forName("io.papermc.paper.threadedregions.scheduler.EntityScheduler");
+			Method run = type.getMethod("run", Plugin.class, Consumer.class, Runnable.class);
+			Consumer<Object> body = ignored -> task.run();
+			run.invoke(scheduler, plugin, body, null);
+		} catch (ReflectiveOperationException failed) {
+			plugin.getLogger().log(Level.WARNING, "Could not schedule on the Folia entity scheduler", failed);
+		}
+	}
+
+	/** Runs a task on Folia's global region (needed for console commands); right away elsewhere. */
+	static void onGlobal(Plugin plugin, Runnable task) {
+		if (!FOLIA) {
+			task.run();
+			return;
+		}
+		try {
+			Object scheduler = Bukkit.class.getMethod("getGlobalRegionScheduler").invoke(null);
+			Class<?> type = Class.forName("io.papermc.paper.threadedregions.scheduler.GlobalRegionScheduler");
+			Method run = type.getMethod("run", Plugin.class, Consumer.class);
+			Consumer<Object> body = ignored -> task.run();
+			run.invoke(scheduler, plugin, body);
+		} catch (ReflectiveOperationException failed) {
+			plugin.getLogger().log(Level.WARNING, "Could not schedule on the Folia global scheduler", failed);
+		}
+	}
+
+	/** Moves a player. Folia only allows the asynchronous teleport. */
+	static void teleport(Plugin plugin, Player player, org.bukkit.Location to) {
+		if (!FOLIA) {
+			player.teleport(to);
+			return;
+		}
+		try {
+			org.bukkit.entity.Entity.class.getMethod("teleportAsync", org.bukkit.Location.class).invoke(player, to);
+		} catch (ReflectiveOperationException failed) {
+			plugin.getLogger().log(Level.WARNING, "Could not teleport on Folia", failed);
+		}
+	}
+
 	@Override
 	public void info(String message) {
 		plugin.getLogger().info(message);

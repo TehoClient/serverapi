@@ -200,6 +200,28 @@ class TehoCoreTest {
 	}
 
 	@Test
+	void aStaffToolOnlyCarriesTheActionsItCanProduce() {
+		FakeBridge bridge = new FakeBridge();
+		TehoCore core = new TehoCore(bridge);
+		UUID id = UUID.randomUUID();
+		core.onMessage(id, hello(TehoProtocol.STAFF));
+		TehoPlayer staff = core.player(id).get();
+		List<String> actions = new ArrayList<>();
+		core.addListener(new TehoListener() {
+			@Override
+			public void onStaffAction(TehoPlayer who, String action, dev.tehoclient.api.staff.Target target) {
+				actions.add(action);
+			}
+		});
+		staff.staff().grant(dev.tehoclient.api.staff.StaffGrant.of(StaffTool.ALERTS).build());
+		core.onMessage(id, TehoProtocol.encode(new ConsentResult("staff", true, Arrays.asList("alerts"))));
+		for (String action : Arrays.asList("freeze", "invsee", "teleport", "spectate")) {
+			core.onMessage(id, TehoProtocol.encode(new dev.tehoclient.api.protocol.StaffAction(action, TehoProtocol.TARGET_PLAYER, id.toString(), 0, 0, 0)));
+		}
+		assertEquals(Arrays.asList("teleport", "spectate"), actions);
+	}
+
+	@Test
 	void inspectorActionsAndSuspectRequestsRoundTrip() throws Exception {
 		FakeBridge bridge = new FakeBridge();
 		TehoCore core = new TehoCore(bridge);

@@ -82,6 +82,7 @@ public final class TehoCore implements TehoApi {
 	private final NetworkDirectors.Statues statues = new NetworkDirectors.Statues(() -> new ArrayList<TehoSession>(sessions.values()));
 	private final NetworkDirectors.Brand brand = new NetworkDirectors.Brand(() -> new ArrayList<TehoSession>(sessions.values()));
 	private final NetworkDirectors.Rewards rewards = new NetworkDirectors.Rewards(backend);
+	private final NetworkDirectors.Offline offline = new NetworkDirectors.Offline(backend);
 	private final Listings listings = new Listings(backend, () -> new ArrayList<String>(features()));
 	private volatile String verified = "";
 
@@ -144,6 +145,11 @@ public final class TehoCore implements TehoApi {
 	@Override
 	public dev.tehoclient.api.rewards.RewardsApi rewards() {
 		return rewards;
+	}
+
+	@Override
+	public dev.tehoclient.api.offline.OfflineApi offline() {
+		return offline;
 	}
 
 	@Override
@@ -295,6 +301,29 @@ public final class TehoCore implements TehoApi {
 			});
 		} else if (message instanceof Event) {
 			Event event = (Event) message;
+			if ("waypoint.reached".equals(event.kind)) {
+				if (session.mayReach(event.target)) {
+					for (TehoListener listener : listeners) {
+						safely(() -> listener.onWaypointReached(session, event.target));
+					}
+				}
+				return;
+			}
+			if ("notify.action".equals(event.kind) || "notify.timeout".equals(event.kind)) {
+				boolean timeout = "notify.timeout".equals(event.kind);
+				if (session.claimChoice(event.target, timeout ? "" : event.value)) {
+					for (TehoListener listener : listeners) {
+						safely(() -> {
+							if (timeout) {
+								listener.onNotificationTimeout(session, event.target);
+							} else {
+								listener.onNotificationAction(session, event.target, event.value);
+							}
+						});
+					}
+				}
+				return;
+			}
 			for (TehoListener listener : listeners) {
 				safely(() -> listener.onEvent(session, event.kind, event.target, event.value));
 			}

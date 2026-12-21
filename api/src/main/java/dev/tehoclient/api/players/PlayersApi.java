@@ -38,4 +38,12 @@ public interface PlayersApi {
 	boolean removeTeams(String... ids);
 
 	boolean nick(String nick);
+
+	/**
+	 * Marks players as speaking, for servers that run a voice mod. Teho shows a small mark after their nametag.
+	 * Send the players who are speaking now whenever your voice mod says so; each stays marked for one second
+	 * after your last call that names them, so a call every half second keeps the mark steady and stopping
+	 * the calls clears it. Small and frequent calls are fine: nothing else about the nametag is resent.
+	 */
+	boolean speaking(java.util.Collection<UUID> players);
 }

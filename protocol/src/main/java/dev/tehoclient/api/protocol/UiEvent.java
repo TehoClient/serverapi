@@ -29,8 +29,15 @@ public final class UiEvent implements Message {
 	public final String node;
 	public final int action;
 	public final String value;
+	/** Modifier bits, see TehoProtocol.MOD_*. */
+	public final int mods;
 
 	public UiEvent(String id, String node, int action, String value) {
+		this(id, node, action, value, 0);
+	}
+
+	public UiEvent(String id, String node, int action, String value, int mods) {
+		this.mods = Math.max(0, mods);
 		this.id = id == null ? "" : id;
 		this.node = node == null ? "" : node;
 		this.action = action;
@@ -48,6 +55,9 @@ public final class UiEvent implements Message {
 		out.string(2, node);
 		out.uint(3, action);
 		out.string(4, value);
+		if (mods != 0) {
+			out.uint(5, mods);
+		}
 	}
 
 	static UiEvent read(WireReader in) {
@@ -55,6 +65,7 @@ public final class UiEvent implements Message {
 		String node = "";
 		int action = 0;
 		String value = "";
+		int mods = 0;
 		while (in.hasNext()) {
 			switch (in.nextField()) {
 				case 1:
@@ -69,11 +80,14 @@ public final class UiEvent implements Message {
 				case 4:
 					value = in.readString(TehoProtocol.MAX_STRING);
 					break;
+				case 5:
+					mods = in.readUint();
+					break;
 				default:
 					in.skip();
 			}
 		}
-		return new UiEvent(id, node, action, value);
+		return new UiEvent(id, node, action, value, mods);
 	}
 
 	@Override

@@ -139,6 +139,172 @@ class FeaturePartsTest {
 	}
 
 	@Test
+	void waypointOptionsTravelAndReachedReportsAreOnlyAcceptedWhenAsked() {
+		TehoCoreTest.FakeBridge bridge = new TehoCoreTest.FakeBridge();
+		TehoCore core = new TehoCore(bridge);
+		UUID id = UUID.randomUUID();
+		core.onMessage(id, hello(TehoProtocol.WAYPOINT));
+		TehoPlayer player = core.player(id).get();
+		List<String> seen = new ArrayList<>();
+		core.addListener(new TehoListener() {
+			@Override
+			public void onWaypointReached(TehoPlayer who, String waypointId) {
+				seen.add(waypointId);
+			}
+		});
+		UUID carrier = UUID.randomUUID();
+		assertTrue(player.waypoints().set(dev.tehoclient.api.waypoint.Waypoint.builder("grave").name("Grave").at(1, 2, 3)
+				.ttl(5).icon("skull").on(carrier).hideWithin(100).reachWithin(4).build()));
+		dev.tehoclient.api.protocol.WaypointSet sent = bridge.of(dev.tehoclient.api.protocol.WaypointSet.class).get(0);
+		assertEquals(1000, sent.ttlMs); // clamped to the 1 second minimum
+		assertEquals("skull", sent.icon);
+		assertEquals(carrier.toString(), sent.follow);
+		assertEquals(64, sent.hideWithin);
+		assertEquals(4, sent.reach);
+		assertTrue(player.waypoints().set(dev.tehoclient.api.waypoint.Waypoint.builder("plain").name("Plain").at(0, 0, 0).build()));
+		core.onMessage(id, frame(new Event("waypoint.reached", "plain", "", 0)));
+		core.onMessage(id, frame(new Event("waypoint.reached", "nothing", "", 0)));
+		assertTrue(seen.isEmpty());
+		core.onMessage(id, frame(new Event("waypoint.reached", "grave", "", 0)));
+		assertEquals(Collections.singletonList("grave"), seen);
+	}
+
+	@Test
+	void confirmAnswersExactlyOnceAndEscIsNo() {
+		TehoCoreTest.FakeBridge bridge = new TehoCoreTest.FakeBridge();
+		TehoCore core = new TehoCore(bridge);
+		UUID id = UUID.randomUUID();
+		core.onMessage(id, hello(TehoProtocol.UI));
+		TehoPlayer player = core.player(id).get();
+		List<Boolean> answers = new ArrayList<>();
+		assertTrue(player.ui().confirm("buy", "Buy", "Spend 500 coins?", "Buy", "Cancel", answers::add));
+		core.onMessage(id, frame(new UiEvent("buy", "confirm-yes", UiInteraction.Action.CLICK.ordinal(), "")));
+		core.onMessage(id, frame(new UiEvent("buy", "confirm-yes", UiInteraction.Action.CLICK.ordinal(), "")));
+		assertEquals(Collections.singletonList(true), answers);
+
+		answers.clear();
+		assertTrue(player.ui().confirm("sell", "Sell", "Sell it?", null, null, answers::add));
+		core.onMessage(id, frame(new UiEvent("sell", "", UiInteraction.Action.CLOSED.ordinal(), "esc")));
+		assertEquals(Collections.singletonList(false), answers);
+
+		answers.clear();
+		assertTrue(player.ui().confirm("drop", "Drop", "Drop it?", null, null, answers::add));
+		core.onQuit(id);
+		assertEquals(Collections.singletonList(false), answers);
+	}
+
+	@Test
+	void aRestartNoticeIsClampedAndTravels() {
+		TehoCoreTest.FakeBridge bridge = new TehoCoreTest.FakeBridge();
+		TehoCore core = new TehoCore(bridge);
+		UUID id = UUID.randomUUID();
+		core.onMessage(id, hello(TehoProtocol.NOTIFY));
+		TehoPlayer player = core.player(id).get();
+		assertTrue(player.announceRestart(9999, "Daily restart"));
+		assertTrue(player.announceRestart(-5, null));
+		List<dev.tehoclient.api.protocol.RestartNotice> sent = bridge.of(dev.tehoclient.api.protocol.RestartNotice.class);
+		assertEquals(300, sent.get(0).seconds);
+		assertEquals("Daily restart", sent.get(0).reason);
+		assertEquals(1, sent.get(1).seconds);
+	}
+
+	@Test
+	void notificationActionsAreOnlyAcceptedOnceForActionsWeOffered() {
+		TehoCoreTest.FakeBridge bridge = new TehoCoreTest.FakeBridge();
+		TehoCore core = new TehoCore(bridge);
+		UUID id = UUID.randomUUID();
+		core.onMessage(id, hello(TehoProtocol.NOTIFY));
+		TehoPlayer player = core.player(id).get();
+		List<String> seen = new ArrayList<>();
+		core.addListener(new TehoListener() {
+			@Override
+			public void onNotificationAction(TehoPlayer who, String notificationId, String action) {
+				seen.add(notificationId + ":" + action);
+			}
+
+			@Override
+			public void onNotificationTimeout(TehoPlayer who, String notificationId) {
+				seen.add(notificationId + ":timeout");
+			}
+
+			@Override
+			public void onEvent(TehoPlayer who, String kind, String target, String value) {
+				seen.add("event:" + kind);
+			}
+		});
+		assertTrue(player.notify(dev.tehoclient.api.notify.Notification.builder("tpa").title("Teleport request")
+				.action("accept", "Accept").action("deny", "Deny").icon("ender_pearl").reportTimeout(true).duration(30000).build()));
+		dev.tehoclient.api.protocol.Notify sent = bridge.of(dev.tehoclient.api.protocol.Notify.class).get(0);
+		assertEquals(2, sent.actions.size());
+		assertEquals("Deny", sent.actions.get(1).label);
+		assertEquals("minecraft:ender_pearl", sent.iconItem);
+		assertTrue(sent.report);
+		assertThrows(IllegalStateException.class, () -> dev.tehoclient.api.notify.Notification.builder("x").title("x")
+				.action("a", "A").action("b", "B").action("c", "C"));
+
+		core.onMessage(id, frame(new Event("notify.action", "tpa", "hack", 0)));
+		core.onMessage(id, frame(new Event("notify.action", "other", "accept", 0)));
+		assertTrue(seen.isEmpty());
+		core.onMessage(id, frame(new Event("notify.action", "tpa", "accept", 0)));
+		core.onMessage(id, frame(new Event("notify.action", "tpa", "accept", 0)));
+		core.onMessage(id, frame(new Event("notify.timeout", "tpa", "", 0)));
+		assertEquals(Collections.singletonList("tpa:accept"), seen);
+
+		// A card that asked for no timeout report never produces one, and other events still pass through.
+		assertTrue(player.notify(dev.tehoclient.api.notify.Notification.builder("invite").title("Invite").action("join", "Join").build()));
+		core.onMessage(id, frame(new Event("notify.timeout", "invite", "", 0)));
+		core.onMessage(id, frame(new Event("shop.open", "", "", 0)));
+		assertEquals(Arrays.asList("tpa:accept", "event:shop.open"), seen);
+	}
+
+	@Test
+	void uiToolkitCarriesClickModifiersNumbersLinksAndReasons() {
+		TehoCoreTest.FakeBridge bridge = new TehoCoreTest.FakeBridge();
+		TehoCore core = new TehoCore(bridge);
+		UUID id = UUID.randomUUID();
+		core.onMessage(id, hello(TehoProtocol.UI));
+		TehoPlayer player = core.player(id).get();
+		List<UiInteraction> seen = new ArrayList<>();
+		Screen shop = Screen.modal("shop", "Shop")
+				.add(Node.button("buy", "Buy").holdToConfirm(800).badge("3").copyable(true),
+						Node.button("locked", "Locked").disabled(true, "Needs $500"),
+						Node.number("amount", "Amount", 1, 64, 1, 10).suffix("x"),
+						Node.link("rules", "Rules", "https://example.com/rules"),
+						Node.countdown("reset", "Resets", 1L))
+				.onInteract((who, interaction) -> seen.add(interaction)).build();
+		assertTrue(player.ui().open(shop));
+		List<dev.tehoclient.api.protocol.UiNode> nodes = bridge.of(UiOpen.class).get(0).nodes;
+		assertEquals(800, nodes.get(0).hold);
+		assertEquals("3", nodes.get(0).badge);
+		assertTrue(nodes.get(0).copyable);
+		assertEquals("Needs $500", nodes.get(1).reason);
+		assertEquals(TehoProtocol.NODE_NUMBER, nodes.get(2).kind);
+		assertEquals("x", nodes.get(2).placeholder);
+		assertEquals(TehoProtocol.NODE_LINK, nodes.get(3).kind);
+		assertEquals("https://example.com/rules", nodes.get(3).value);
+		assertThrows(IllegalArgumentException.class, () -> Node.link("bad", "Bad", "javascript:alert(1)"));
+
+		core.onMessage(id, frame(new UiEvent("shop", "buy", TehoProtocol.UI_CLICK, "", TehoProtocol.MOD_RIGHT | TehoProtocol.MOD_SHIFT)));
+		core.onMessage(id, frame(new UiEvent("shop", "buy", TehoProtocol.UI_CLICK, "")));
+		assertEquals(2, seen.size());
+		assertEquals(UiInteraction.Button.RIGHT, seen.get(0).button());
+		assertTrue(seen.get(0).shift());
+		assertFalse(seen.get(0).ctrl());
+		assertEquals(UiInteraction.Button.LEFT, seen.get(1).button());
+
+		seen.clear();
+		core.onMessage(id, frame(new UiEvent("shop", "amount", TehoProtocol.UI_CHANGE, "12")));
+		core.onMessage(id, frame(new UiEvent("shop", "amount", TehoProtocol.UI_CHANGE, "65")));
+		core.onMessage(id, frame(new UiEvent("shop", "amount", TehoProtocol.UI_CHANGE, "0")));
+		core.onMessage(id, frame(new UiEvent("shop", "amount", TehoProtocol.UI_SUBMIT, "ten")));
+		assertEquals(1, seen.size());
+		assertEquals(12, seen.get(0).intValue());
+
+		core.onMessage(id, frame(new UiEvent("shop", "reset", TehoProtocol.UI_DONE, "")));
+		assertEquals(UiInteraction.Action.DONE, seen.get(1).action());
+	}
+
+	@Test
 	void uiScreensPatchRouteInteractionsAndIgnoreDisabledNodes() {
 		TehoCoreTest.FakeBridge bridge = new TehoCoreTest.FakeBridge();
 		TehoCore core = new TehoCore(bridge);

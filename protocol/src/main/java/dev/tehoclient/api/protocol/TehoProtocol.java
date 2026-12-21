@@ -76,6 +76,7 @@ public final class TehoProtocol {
 	public static final int PRIVATE_STATUS = 0x0E;
 	public static final int NOTIFY_SHOW = 0x10;
 	public static final int NOTIFY_DISMISS = 0x11;
+	public static final int NOTIFY_RESTART = 0x12;
 	public static final int WAYPOINT_SET = 0x20;
 	public static final int WAYPOINT_REMOVE = 0x21;
 	public static final int WAYPOINT_CLEAR = 0x22;
@@ -133,6 +134,7 @@ public final class TehoProtocol {
 	public static final int TEAM = 0x93;
 	public static final int TEAM_REMOVE = 0x94;
 	public static final int NICK_HINT = 0x95;
+	public static final int SPEAKING = 0x96;
 	public static final int KEYBINDS = 0xA0;
 	public static final int KEY_PRESS = 0xA1;
 	public static final int CAMERA_SHAKE = 0xB0;
@@ -161,6 +163,7 @@ public final class TehoProtocol {
 	public static final int ATTEST_RESULT = 0x119;
 	public static final int PACK_HINT = 0x120;
 	public static final int PACK_STATUS = 0x121;
+	public static final int PACK_PROGRESS = 0x122;
 	public static final int CLIP_MARK = 0x130;
 	public static final int CLIP_RESULT = 0x131;
 	public static final int OBSERVER_HUD = 0x140;
@@ -219,11 +222,21 @@ public final class TehoProtocol {
 	public static final int NODE_COUNTDOWN = 15;
 	public static final int NODE_DIVIDER = 16;
 	public static final int NODE_SELECT = 17;
+	public static final int NODE_LINK = 18;
+	public static final int NODE_NUMBER = 19;
 
 	public static final int UI_CLICK = 0;
 	public static final int UI_CHANGE = 1;
 	public static final int UI_SUBMIT = 2;
 	public static final int UI_CLOSED = 3;
+	/** A countdown node reached zero on the client. */
+	public static final int UI_DONE = 4;
+
+	/** Bits in {@link UiEvent#mods}. */
+	public static final int MOD_RIGHT = 1;
+	public static final int MOD_MIDDLE = 2;
+	public static final int MOD_SHIFT = 4;
+	public static final int MOD_CTRL = 8;
 
 	public static final int ANCHOR_CENTER = 0;
 	public static final int ANCHOR_LEFT = 1;
@@ -428,6 +441,8 @@ public final class TehoProtocol {
 				return Notify.read(in);
 			case NOTIFY_DISMISS:
 				return Dismiss.read(in);
+			case NOTIFY_RESTART:
+				return RestartNotice.read(in);
 			case WAYPOINT_SET:
 				return WaypointSet.read(in);
 			case WAYPOINT_REMOVE:
@@ -550,6 +565,8 @@ public final class TehoProtocol {
 				return Nametag.read(in);
 			case NAMETAG_CLEAR:
 				return NametagClear.read(in);
+			case SPEAKING:
+				return PlayerSpeaking.read(in);
 			case TAB_LIST:
 				return TabList.read(in);
 			case TEAM:
@@ -614,6 +631,8 @@ public final class TehoProtocol {
 				return PackHint.read(in);
 			case PACK_STATUS:
 				return PackStatus.read(in);
+			case PACK_PROGRESS:
+				return PackProgress.read(in);
 			case CLIP_MARK:
 				return ClipMark.read(in);
 			case CLIP_RESULT:

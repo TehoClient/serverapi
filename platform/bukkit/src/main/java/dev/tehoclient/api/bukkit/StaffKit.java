@@ -110,6 +110,8 @@ final class StaffKit implements Listener, TehoListener {
 	private final Map<UUID, Long> trailStamp = new ConcurrentHashMap<>();
 	private final Map<UUID, Combat> combat = new ConcurrentHashMap<>();
 	private final Set<UUID> frozen = Collections.newSetFromMap(new ConcurrentHashMap<UUID, Boolean>());
+	private final Set<String> disabledBuiltins = new java.util.HashSet<>();
+	private static final String[] BUILTIN_IDS = {"teleport", "spectate", "freeze", "invsee", "screenshot", "modlist", "trail", "lagmap", "inspect"};
 	private String wheelTitle = "Staff";
 	private boolean inspector = true;
 	private boolean combatOverlay = true;
@@ -125,6 +127,10 @@ final class StaffKit implements Listener, TehoListener {
 
 	void load(FileConfiguration config, Logger log) {
 		actions.clear();
+		disabledBuiltins.clear();
+		for (String off : config.getStringList("staff.disabled-builtins")) {
+			disabledBuiltins.add(off.toLowerCase(Locale.ROOT));
+		}
 		wheelTitle = config.getString("staff.action-wheel.title", "Staff");
 		inspector = config.getBoolean("staff.inspector", true);
 		combatOverlay = config.getBoolean("staff.combat-overlay", true);
@@ -145,9 +151,13 @@ final class StaffKit implements Listener, TehoListener {
 				boolean asStaff = "staff".equalsIgnoreCase(String.valueOf(entry.get("as")));
 				String builtin = entry.containsKey("builtin") ? String.valueOf(entry.get("builtin")).toLowerCase(Locale.ROOT) : "";
 				actions.put(id, new Action(wheel, command, asStaff, builtin));
+				permission(id);
 			} catch (RuntimeException bad) {
 				log.warning("Ignoring action-wheel entry " + entry + ": " + bad.getMessage());
 			}
+		}
+		for (String builtinId : BUILTIN_IDS) {
+			permission(builtinId);
 		}
 		if (overlayTask != -1) {
 			Bukkit.getScheduler().cancelTask(overlayTask);
@@ -155,6 +165,19 @@ final class StaffKit implements Listener, TehoListener {
 		}
 		if (combatOverlay && !BukkitBridge.FOLIA) {
 			overlayTask = Bukkit.getScheduler().runTaskTimer(plugin, this::pushOverlays, 20L, 20L).getTaskId();
+		}
+	}
+
+	/** One node per action, true by default so nothing changes until a server denies it. */
+	private static String node(String id) {
+		return "tehoapi.staff.action." + id.toLowerCase(Locale.ROOT);
+	}
+
+	private void permission(String id) {
+		String node = node(id);
+		if (Bukkit.getPluginManager().getPermission(node) == null) {
+			Bukkit.getPluginManager().addPermission(new org.bukkit.permissions.Permission(node,
+					"Use the Teho staff action " + id, org.bukkit.permissions.PermissionDefault.TRUE));
 		}
 	}
 
@@ -231,13 +254,31 @@ final class StaffKit implements Listener, TehoListener {
 		}
 		Action action = actions.get(id);
 		String builtin = action == null ? id.toLowerCase(Locale.ROOT) : action.builtin;
+		if (!viewer.hasPermission(node(id)) || (!builtin.isEmpty() && !viewer.hasPermission(node(builtin)))) {
+			viewer.sendMessage(ChatColor.RED + "You may not use that staff action.");
+			return;
+		}
+		if (!builtin.isEmpty() && disabledBuiltins.contains(builtin)) {
+			viewer.sendMessage(ChatColor.RED + "That staff action is turned off on this server.");
+			return;
+		}
+		// On Folia the viewer's own thread is the only one that may move or open things for them.
+		BukkitBridge.onEntity(plugin, viewer, () -> perform(viewer, staff, action, builtin, target));
+	}
+
+	private void perform(Player viewer, TehoPlayer staff, Action action, String builtin, Target target) {
 		if (action != null && !action.command.isEmpty()) {
 			String command = fill(action.command, viewer, target);
 			if (command == null) {
 				viewer.sendMessage(ChatColor.RED + "That action needs a " + action.wheel.target().name().toLowerCase(Locale.ROOT) + " target");
 				return;
 			}
-			Bukkit.dispatchCommand(action.asStaff ? viewer : Bukkit.getConsoleSender(), command);
+			if (action.asStaff) {
+				Bukkit.dispatchCommand(viewer, command);
+			} else {
+				// Console commands belong to the global region on Folia.
+				BukkitBridge.onGlobal(plugin, () -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command));
+			}
 			if (builtin.isEmpty()) {
 				return;
 			}
@@ -250,9 +291,10 @@ final class StaffKit implements Listener, TehoListener {
 		switch (builtin) {
 			case "teleport":
 				if (subject != null) {
-					viewer.teleport(subject.getLocation());
+					// The subject's position can only be read on the subject's own thread on Folia.
+					BukkitBridge.onEntity(plugin, subject, () -> BukkitBridge.teleport(plugin, viewer, subject.getLocation()));
 				} else if (target.kind() == Target.Kind.BLOCK) {
-					viewer.teleport(new Location(viewer.getWorld(), target.x() + 0.5, target.y() + 1, target.z() + 0.5,
+					BukkitBridge.teleport(plugin, viewer, new Location(viewer.getWorld(), target.x() + 0.5, target.y() + 1, target.z() + 0.5,
 							viewer.getLocation().getYaw(), viewer.getLocation().getPitch()));
 				}
 				return;

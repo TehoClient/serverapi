@@ -61,6 +61,7 @@ import dev.tehoclient.api.protocol.StaffState;
 import dev.tehoclient.api.protocol.TehoProtocol;
 import dev.tehoclient.api.protocol.TimerRemove;
 import dev.tehoclient.api.protocol.WaypointRemove;
+import dev.tehoclient.api.Units;
 import dev.tehoclient.api.protocol.WaypointSet;
 import dev.tehoclient.api.protocol.XrayBlock;
 import dev.tehoclient.api.protocol.ActionWheel;
@@ -106,6 +107,7 @@ public final class TehoSession implements TehoPlayer {
 	private volatile int protocol;
 
 	private final Map<String, Waypoint> waypoints = new LinkedHashMap<>();
+	private final Map<String, Long> waypointSetAt = new java.util.HashMap<>();
 	private ModuleRules rules = ModuleRules.NONE;
 	private StaffGrant grant;
 	private final Set<StaffTool> accepted = EnumSet.noneOf(StaffTool.class);
@@ -206,8 +208,17 @@ public final class TehoSession implements TehoPlayer {
 	}
 
 	synchronized void reapply() {
-		for (Waypoint waypoint : waypoints.values()) {
-			sendIf(TehoProtocol.WAYPOINT, toMessage(waypoint, false));
+		long now = System.currentTimeMillis();
+		for (java.util.Iterator<Waypoint> each = waypoints.values().iterator(); each.hasNext();) {
+			Waypoint waypoint = each.next();
+			Long born = waypointSetAt.get(waypoint.id());
+			if (waypoint.ttlMs() > 0 && born != null && now - born >= waypoint.ttlMs()) {
+				// Ran out while the player was elsewhere: it must not come back.
+				each.remove();
+				waypointSetAt.remove(waypoint.id());
+				continue;
+			}
+			sendIf(TehoProtocol.WAYPOINT, toMessage(waypoint, false, born == null ? 0 : now - born));
 		}
 		if (!rules.isEmpty()) {
 			sendRules();
@@ -227,7 +238,7 @@ public final class TehoSession implements TehoPlayer {
 		if (freeze != null) {
 			sendIf(TehoProtocol.SUSPECT, freeze);
 		}
-		long now = System.currentTimeMillis();
+		now = System.currentTimeMillis();
 		for (Map.Entry<String, Cooldown> entry : new ArrayList<>(cooldowns.entrySet())) {
 			long left = cooldownEnds.get(entry.getKey()) - now;
 			if (left <= 0) {
@@ -289,12 +300,23 @@ public final class TehoSession implements TehoPlayer {
 		}
 	}
 
+	/**
+	 * Whether this staff member may send this action id. Each tool only carries the actions it
+	 * can really produce: the action wheel and the inspector card carry any id the server
+	 * defined, alerts carry "teleport" and "spectate", and click-teleport carries "teleport".
+	 * Holding one tool must not allow any other action.
+	 */
 	synchronized boolean mayAct(String action) {
-		if (grant == null) {
+		if (grant == null || action == null) {
 			return false;
 		}
-		return accepted.contains(StaffTool.ACTION_WHEEL) || accepted.contains(StaffTool.ALERTS)
-				|| accepted.contains(StaffTool.CLICK_TELEPORT) || accepted.contains(StaffTool.INSPECTOR);
+		if (accepted.contains(StaffTool.ACTION_WHEEL) || accepted.contains(StaffTool.INSPECTOR)) {
+			return true;
+		}
+		if (accepted.contains(StaffTool.ALERTS) && ("teleport".equals(action) || "spectate".equals(action))) {
+			return true;
+		}
+		return accepted.contains(StaffTool.CLICK_TELEPORT) && "teleport".equals(action);
 	}
 
 	InspectResponder responder(int requestId, String target) {
@@ -438,8 +460,61 @@ public final class TehoSession implements TehoPlayer {
 
 	@Override
 	public boolean notify(Notification notification) {
-		return sendIf(TehoProtocol.NOTIFY, new Notify(notification.id(), notification.title(), notification.body(),
-				notification.accent(), notification.durationMs(), notification.sound()));
+		List<dev.tehoclient.api.protocol.NotifyAction> actions = new java.util.ArrayList<>();
+		java.util.Set<String> ids = new java.util.HashSet<>();
+		for (Notification.Action action : notification.actions()) {
+			actions.add(new dev.tehoclient.api.protocol.NotifyAction(action.id(), action.label()));
+			ids.add(action.id());
+		}
+		boolean sent = sendIf(TehoProtocol.NOTIFY, new Notify(notification.id(), notification.title(), notification.body(),
+				notification.accent(), notification.durationMs(), notification.sound(), actions, notification.iconItem(),
+				notification.iconHead(), notification.reportTimeout() && !actions.isEmpty()));
+		if (sent && !actions.isEmpty()) {
+			synchronized (pendingChoices) {
+				if (pendingChoices.size() >= MAX_PENDING_CHOICES) {
+					pendingChoices.remove(pendingChoices.keySet().iterator().next());
+				}
+				pendingChoices.put(notification.id(), new PendingChoice(ids, notification.reportTimeout()));
+			}
+		}
+		return sent;
+	}
+
+	private static final int MAX_PENDING_CHOICES = 64;
+
+	private static final class PendingChoice {
+		final java.util.Set<String> actions;
+		final boolean report;
+
+		PendingChoice(java.util.Set<String> actions, boolean report) {
+			this.actions = actions;
+			this.report = report;
+		}
+	}
+
+	private final java.util.LinkedHashMap<String, PendingChoice> pendingChoices = new java.util.LinkedHashMap<>();
+
+	/**
+	 * Accepts an answer to a notification only if we sent it, the action is one we offered, and nobody
+	 * answered already. An empty action means the card timed out (only if we asked to hear about that).
+	 */
+	boolean claimChoice(String notificationId, String action) {
+		synchronized (pendingChoices) {
+			PendingChoice pending = pendingChoices.get(notificationId);
+			if (pending == null) {
+				return false;
+			}
+			if (action.isEmpty() ? !pending.report : !pending.actions.contains(action)) {
+				return false;
+			}
+			pendingChoices.remove(notificationId);
+			return true;
+		}
+	}
+
+	@Override
+	public boolean announceRestart(int seconds, String reason) {
+		return sendIf(TehoProtocol.NOTIFY, new dev.tehoclient.api.protocol.RestartNotice(Math.max(1, Math.min(300, seconds)), reason));
 	}
 
 	@Override
@@ -572,8 +647,21 @@ public final class TehoSession implements TehoPlayer {
 	}
 
 	private static WaypointSet toMessage(Waypoint waypoint, boolean focus) {
+		return toMessage(waypoint, focus, 0);
+	}
+
+	/** {@code age} is how long the waypoint has already existed, so the client counts only what is left. */
+	private static WaypointSet toMessage(Waypoint waypoint, boolean focus, long age) {
+		int ttl = waypoint.ttlMs() <= 0 ? 0 : (int) Math.max(1, Math.min(Integer.MAX_VALUE, waypoint.ttlMs() - age));
 		return new WaypointSet(waypoint.id(), waypoint.name(), waypoint.x(), waypoint.y(), waypoint.z(),
-				waypoint.dimension(), waypoint.color(), focus);
+				waypoint.dimension(), waypoint.color(), focus, ttl, waypoint.icon(), Units.id(waypoint.follow()),
+				waypoint.hideWithin(), waypoint.reach());
+	}
+
+	/** Whether a waypoint-reached report is one we asked for. */
+	synchronized boolean mayReach(String waypointId) {
+		Waypoint waypoint = waypoints.get(waypointId);
+		return waypoint != null && waypoint.reach() > 0;
 	}
 
 	private void sendRules() {
@@ -632,6 +720,7 @@ public final class TehoSession implements TehoPlayer {
 		public boolean set(Waypoint waypoint) {
 			synchronized (TehoSession.this) {
 				waypoints.put(waypoint.id(), waypoint);
+				waypointSetAt.put(waypoint.id(), System.currentTimeMillis());
 				return sendIf(TehoProtocol.WAYPOINT, toMessage(waypoint, waypoint.focus()));
 			}
 		}

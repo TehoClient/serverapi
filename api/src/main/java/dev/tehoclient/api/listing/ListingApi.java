@@ -105,6 +105,51 @@ public interface ListingApi {
 		}
 	}
 
+	/**
+	 * Something coming up on your server, shown in Discover ("KOTH in 12 min"). Up to five. For a repeating
+	 * event give the first start and {@link #every}; Teho works out the next one, so you do not need to
+	 * publish again each time.
+	 */
+	final class Event {
+		private final String name;
+		private String line = "";
+		private final long startEpochSeconds;
+		private long everySeconds;
+
+		public Event(String name, long startEpochSeconds) {
+			this.name = name == null ? "" : name;
+			this.startEpochSeconds = startEpochSeconds;
+		}
+
+		/** A short line under the name, up to 60 characters. */
+		public Event line(String line) {
+			this.line = line == null ? "" : line;
+			return this;
+		}
+
+		/** Repeat every this many seconds, at least 600. */
+		public Event every(long seconds) {
+			this.everySeconds = Math.max(0, seconds);
+			return this;
+		}
+
+		public String name() {
+			return name;
+		}
+
+		public String line() {
+			return line;
+		}
+
+		public long startEpochSeconds() {
+			return startEpochSeconds;
+		}
+
+		public long everySeconds() {
+			return everySeconds;
+		}
+	}
+
 	final class Result {
 		private final boolean ok;
 		private final boolean listed;
@@ -147,4 +192,7 @@ public interface ListingApi {
 	CompletableFuture<Result> status();
 
 	CompletableFuture<Result> unlist();
+
+	/** Replaces your list of upcoming events. An empty list clears it. Needs a listing. */
+	CompletableFuture<Result> events(List<Event> events);
 }

@@ -46,6 +46,18 @@ public interface TehoListener {
 	default void onEvent(TehoPlayer player, String kind, String target, String value) {
 	}
 
+	/** The player chose an action on a notification you sent. */
+	/** The player came within the {@code reachWithin} distance of a waypoint you set. */
+	default void onWaypointReached(TehoPlayer player, String waypointId) {
+	}
+
+	default void onNotificationAction(TehoPlayer player, String notificationId, String action) {
+	}
+
+	/** A notification built with reportTimeout went away without a choice. */
+	default void onNotificationTimeout(TehoPlayer player, String notificationId) {
+	}
+
 	default void onPrivileges(TehoPlayer player, java.util.Set<String> privileges, String error) {
 	}
 
@@ -68,5 +80,9 @@ public interface TehoListener {
 	}
 
 	default void onPackStatus(TehoPlayer player, String sha1, dev.tehoclient.api.pack.PackApi.State state) {
+	}
+
+	/** The pack is downloading on the player's side: bytes so far out of total (0 when unknown). Sent about twice a second. */
+	default void onPackProgress(TehoPlayer player, String sha1, long bytes, long total) {
 	}
 }
